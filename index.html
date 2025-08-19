@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Spin the Winner</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <meta name="color-scheme" content="dark" />
+  <style>
+    html, body { height: 100%; background: radial-gradient(1200px 800px at 50% -10%, #0b0f1a, #000); margin: 0; }
+    .pulse { animation: pulseShadow 1.8s ease-in-out 1; }
+    @keyframes pulseShadow { 0% { box-shadow: 0 0 0 0 rgba(220,38,38,0.0);} 50% { box-shadow: 0 0 0 12px rgba(220,38,38,0.12);} 100% { box-shadow: 0 0 0 0 rgba(220,38,38,0.0);} }
+    .flapper { transform-origin: top center; }
+    @keyframes flapperTap { 0% { transform: rotate(0deg);} 45% { transform: rotate(22deg);} 100% { transform: rotate(0deg);} }
+  </style>
+</head>
+<body class="min-h-screen text-gray-100">
+  <div id="root"></div>
+  <div id="runtime-error" class="hidden fixed bottom-3 left-1/2 -translate-x-1/2 bg-red-600 text-white text-sm px-3 py-2 rounded shadow"></div>
+
+  <script src="https://unpkg.com/react@17/umd/react.production.min.js"></script>
+  <script src="https://unpkg.com/react-dom@17/umd/react-dom.production.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <script type="text/babel" data-presets="env,react">
+    const { useMemo, useRef, useState } = React;
+
+    window.addEventListener('error', (e) => {
+      const el = document.getElementById('runtime-error');
+      if (!el) return;
+      el.textContent = (e && e.message) ? `Error: ${e.message}` : 'Unknown error';
+      el.classList.remove('hidden');
+    });
+
+    function polarToCartesian(cx, cy, r, angleDeg) {
+      const angle = (angleDeg - 90) * (Math.PI / 180);
+      return { x: cx + r * Math.cos(angle), y: cy + r * Math.sin(angle) };
+    }
+    function arcPath(cx, cy, r, startAngle, endAngle) {
+      const start = polarToCartesian(cx, cy, r, endAngle);
+      const end = polarToCartesian(cx, cy, r, startAngle);
+      const largeArcFlag = endAngle - startAngle <= 180 ? 0 : 1;
+      return [`M ${cx} ${cy}`, `L ${start.x} ${start.y}`, `A ${r} ${r} 0 ${largeArcFlag} 0 ${end.x} ${end.y}`, 'Z'].join(' ');
+    }
+    function colorForIndex(i) {
+      const colors = ['#1f2937','#374151','#991b1b','#1e3a8a','#4b5563','#7f1d1d','#0f172a','#334155'];
+      return colors[i % colors.length];
+    }
+    function labelTransform(cx, cy, rInner, angle) {
+      const { x, y } = polarToCartesian(cx, cy, rInner, angle);
+      return `translate(${x}, ${y}) rotate(${angle})`;
+    }
+
+    function Wheel({ items, rotation, spinning, animMs, flapperKick }) {
+      const size = 360, cx = size/2, cy = size/2, r = size/2 - 8;
+      const slice = 360 / Math.max(items.length, 1);
+      const ease = 'cubic-bezier(.22,.61,.36,1)';
+      return (
+        <div className="relative mx-auto w-full max-w-md select-none">
+          <div className="absolute -top-3 left-1/2 -translate-x-1/2 z-20">
+            <div className="w-0 h-0 border-l-8 border-r-8 border-b-10 border-l-transparent border-r-transparent border-b-red-600 drop-shadow-[0_2px_6px_rgba(220,38,38,0.6)]" />
+          </div>
+          <div className="absolute -top-5 left-1/2 -translate-x-1/2 z-30">
+            <div key={flapperKick} className="w-6 h-6 bg-red-600 rounded-b-md shadow shadow-red-900/50 flapper" style={{ animation: 'flapperTap 130ms ease-out 1' }} />
+          </div>
+
+          <div
+            className="rounded-full shadow-2xl shadow-black/50 border border-gray-700 bg-gray-900"
+            style={{ transform: `rotate(${rotation}deg)`, transition: spinning ? `transform ${animMs}ms ${ease}` : 'none', willChange: 'transform' }}
+          >
+            <svg viewBox={`0 0 ${size} ${size}`} width="100%" height="100%" className="block">
+              {items.length===0 ? (
+                <circle cx={cx} cy={cy} r={r} fill="#111827" stroke="#374151" />
+              ) : items.map((label,i)=>{
+                  const start=i*slice, end=(i+1)*slice, mid=start+slice/2;
+                  return (
+                    <g key={i}>
+                      <path d={arcPath(cx,cy,r,start,end)} fill={colorForIndex(i)} stroke="#0f172a" strokeWidth={2}/>
+                      <line x1={cx} y1={cy} x2={polarToCartesian(cx,cy,r,end).x} y2={polarToCartesian(cx,cy,r,end).y} stroke="#1f2937" strokeWidth={1} opacity={0.5}/>
+                      <g transform={labelTransform(cx,cy,r*0.68,mid)}>
+                        <text textAnchor="middle" dominantBaseline="middle" fontSize={12} fontWeight={800} fill="#f9fafb" transform="rotate(-90)">{label.length>18?`${label.slice(0,16)}…`:label}</text>
+                      </g>
+                    </g>
+                  );
+                })}
+              <circle cx={cx} cy={cy} r={36} fill="#991b1b" stroke="#0f172a" strokeWidth={3}/>
+              <text x={cx} y={cy} textAnchor="middle" dominantBaseline="middle" fontSize={14} fontWeight={900} fill="#f1f5f9">SPIN</text>
+            </svg>
+          </div>
+        </div>
+      );
+    }
+
+    function App(){
+      const [items,setItems]=useState(['Ribeye','Wrench Time','Shop Beer']);
+      const [spinning,setSpinning]=useState(false);
+      const [winner,setWinner]=useState(null);
+      const [history,setHistory]=useState([]);
+      const [wheelRotation,setWheelRotation]=useState(0);
+      const [animMs, setAnimMs] = useState(0);
+      const [flapperKick, setFlapperKick] = useState(0);
+      const listRef=useRef(null);
+      const nonEmptyItems=useMemo(()=>items.map(s=>s.trim()).filter(Boolean).slice(0,10),[items]);
+      const canSpin=nonEmptyItems.length>=2 && !spinning;
+
+      function addItemField(){ if(items.length<10) setItems(p=>[...p,'']); }
+      function removeItem(idx){ setItems(p=>p.filter((_,i)=>i!==idx)); }
+      function updateItem(idx,v){ setItems(p=>p.map((val,i)=>i===idx?v:val)); }
+      function clearAll(){ setItems(['']); setWinner(null); }
+
+      function fireConfetti(){
+        const colors=['#991b1b','#1f2937','#1e3a8a','#4b5563'];
+        const count=180; const defaults={ origin:{ y:0.6 }, colors };
+        function burst(ratio,opts){ confetti(Object.assign({},defaults,opts,{ particleCount:Math.floor(count*ratio) })); }
+        burst(0.25,{ spread:26, startVelocity:55 });
+        burst(0.2,{ spread:60 });
+        burst(0.35,{ spread:100, decay:0.91, scalar:0.9 });
+        burst(0.1,{ spread:120, startVelocity:25, decay:0.92, scalar:1.2 });
+        burst(0.1,{ spread:120, startVelocity:45 });
+      }
+
+      function randomIndex(len){ return Math.floor(Math.random()*len); }
+      function rotationForIndex(idx,len,extraSpins=6){ const slice=360/len; const centerAngle=idx*slice+slice/2; const jitter=Math.random()*(slice*0.25)-(slice*0.125); return -(extraSpins*360 + centerAngle + jitter); }
+
+      function spinWithDuration(totalMs, profile='normal'){
+        if(!canSpin) return;
+        setSpinning(true); setWinner(null);
+        const len=nonEmptyItems.length;
+        const targetIdx=randomIndex(len);
+
+        const rand = (n)=>Math.floor(Math.random()*n);
+        let spins;
+        if(profile==='greg'){
+          spins = 0.08 + Math.random()*0.07; // ~0.08–0.15 turn
+        } else {
+          const base = Math.round(Math.max(1,totalMs/1000))*4; // ~4 rev/sec baseline
+          spins = Math.max(12, base + 6 + rand(4));
+        }
+
+        const total = Math.max(80,totalMs);
+        const endRotation=rotationForIndex(targetIdx,len,spins);
+        setAnimMs(total);
+
+        // Flapper ticking while CSS animation runs
+        const sliceDeg = 360/len;
+        const startRot = wheelRotation;
+        const delta = endRotation - startRot;
+        const easeOutCubic = t => 1 - Math.pow(1 - t, 3);
+        const norm = a => ((a % 360) + 360) % 360; // 0..359
+        let prevIdx = Math.floor(norm(-startRot) / sliceDeg);
+        const t0 = performance.now();
+        const track = now => {
+          const t = Math.min(1, (now - t0) / total);
+          const cur = startRot + delta * easeOutCubic(t);
+          const angle = norm(-cur);
+          const idx = Math.floor(angle / sliceDeg);
+          if (idx !== prevIdx) { setFlapperKick(k=>k+1); prevIdx = idx; }
+          if (t < 1) requestAnimationFrame(track);
+        };
+        requestAnimationFrame(track);
+
+        requestAnimationFrame(()=> setWheelRotation(endRotation));
+
+        setTimeout(()=>{
+          const chosen=nonEmptyItems[targetIdx];
+          setWinner(chosen);
+          setHistory(h=>[chosen,...h].slice(0,10));
+          fireConfetti();
+          setSpinning(false);
+          setTimeout(()=>{ listRef.current?.scrollIntoView({ behavior:'smooth', block:'center' }); },150);
+        }, total + 40);
+      }
+
+      const spinGreg  = () => spinWithDuration(700,  'greg');   // barely moves
+      const spinOwen  = () => spinWithDuration(10000);
+      const spinLogan = () => spinWithDuration(15000);
+      const spinChris = () => spinWithDuration(30000);
+
+      return (
+        <div className="min-h-screen w-full bg-gradient-to-b from-gray-900 via-black to-gray-950 text-gray-100 px-4 py-8">
+          <div className="mx-auto max-w-5xl">
+            <header className="flex flex-col items-center gap-3 mb-8">
+              <div className="inline-flex items-center gap-2 rounded-full px-3 py-1 bg-gray-800/70 backdrop-blur border border-gray-700">
+                <span className="text-xs tracking-wide uppercase">Spin the Winner</span>
+              </div>
+              <h1 className="text-3xl md:text-5xl font-extrabold text-center leading-tight">
+                Enter up to <span className="text-red-500">10 things</span> and let fate decide.
+              </h1>
+              <p className="text-gray-300 text-center max-w-2xl">
+                Type choices below, then pick a <span className="font-semibold">spin strength</span>. We’ll hype it up and crown a winner.
+              </p>
+            </header>
+
+            <section className="mb-6 grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div className="md:col-span-2 flex flex-wrap items-center gap-2 bg-gray-800/60 border border-gray-700 rounded-2xl p-3">
+                <span className="text-sm text-gray-300">Spin strength</span>
+                <button onClick={spinGreg}  disabled={!canSpin||spinning} className="px-3 py-1.5 rounded-xl text-sm border border-gray-600 hover:bg-gray-800">Greg</button>
+                <button onClick={spinOwen}  disabled={!canSpin||spinning} className="px-3 py-1.5 rounded-xl text-sm border border-gray-600 hover:bg-gray-800">Owen</button>
+                <button onClick={spinLogan} disabled={!canSpin||spinning} className="px-3 py-1.5 rounded-xl text-sm border border-gray-600 hover:bg-gray-800">Logan</button>
+                <button onClick={spinChris} disabled={!canSpin||spinning} className="px-3 py-1.5 rounded-xl text-sm border border-gray-600 hover:bg-gray-800">Chris</button>
+              </div>
+              <div className="flex items-center justify-end gap-2">
+                <button onClick={clearAll} disabled={spinning} className="inline-flex items-center gap-2 px-4 py-2 rounded-2xl font-semibold bg-gray-800 border border-gray-700 hover:bg-gray-700/70 active:scale-[0.99]">Clear</button>
+              </div>
+            </section>
+
+            <section className="mb-10" ref={listRef}>
+              <Wheel items={nonEmptyItems} rotation={wheelRotation} spinning={spinning} animMs={animMs} flapperKick={flapperKick} />
+            </section>
+
+            <section className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8">
+              {items.map((val, idx) => (
+                <div key={idx} className="relative rounded-2xl border p-3 bg-gray-900/70 border-gray-700">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs text-gray-400 w-12">{idx+1}</span>
+                    <input
+                      type="text"
+                      value={val}
+                      onChange={(e)=>updateItem(idx, e.target.value)}
+                      placeholder={`Choice #${idx+1}`}
+                      disabled={spinning}
+                      className="flex-1 bg-transparent outline-none px-3 py-2 rounded-xl border border-gray-700 focus:border-red-500"
+                    />
+                    <button onClick={()=>removeItem(idx)} disabled={spinning} title="Remove this row" className="p-2 rounded-xl border border-gray-700 hover:bg-gray-800">✕</button>
+                  </div>
+                </div>
+              ))}
+
+              {items.length < 10 && (
+                <button
+                  onClick={addItemField}
+                  disabled={spinning}
+                  title="Add another choice"
+                  className="h-14 rounded-2xl border border-dashed border-gray-700 text-gray-300 hover:bg-gray-800/60 inline-flex items-center justify-center gap-2"
+                >
+                  + Add Choice
+                </button>
+              )}
+            </section>
+
+            {winner && (
+              <div className="mb-8">
+                <div className="relative overflow-hidden rounded-3xl border border-red-600 bg-gradient-to-br from-red-600 to-red-500 text-white pulse">
+                  <div className="px-6 py-6 md:py-10 md:px-10">
+                    <div className="text-sm font-semibold uppercase tracking-wider">The Winner Is</div>
+                    <div className="mt-2 text-3xl md:text-5xl font-extrabold break-words">{winner}</div>
+                    <div className="mt-3 text-sm text-white/80">Saved to history below.</div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <section className="mb-16">
+              <h2 className="text-lg font-semibold mb-3 text-gray-200">Recent winners</h2>
+              {history.length === 0 ? (
+                <p className="text-gray-400">No spins yet. Your last 10 results will appear here.</p>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {history.map((h, i) => (
+                    <span key={i} className="px-3 py-1 rounded-full bg-gray-800 border border-gray-700 text-gray-200">{h}</span>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            <footer className="text-center text-gray-500 text-sm pt-6 border-t border-gray-800">
+              Built for decisive humans. Pro tip: press <span className="font-semibold">Tab</span> to hop between fields.
+            </footer>
+          </div>
+        </div>
+      );
+    }
+
+    ReactDOM.render(<App />, document.getElementById('root'));
+  </script>
+</body>
+</html>
